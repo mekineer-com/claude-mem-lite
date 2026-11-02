@@ -49,6 +49,28 @@ describe('R4 fix 10 — type-list fallback filters low-signal titles', () => {
     db.close();
     expect(ids).toContain(1); // explicit opt-in brings the degraded-title row back
   });
+
+  it('pages the type-list fallback beyond the first five results', async () => {
+    const db = seed();
+    try {
+      for (let i = 0; i < 10; i++)
+        insertObs(db, {
+          sessionId: 's',
+          project: 'p',
+          type: 'change',
+          title: `Investigated retry case ${i}`,
+        });
+      const args = { query: 'zzznomatchqqqxyz', obs_type: 'change', deep: false, limit: 5 };
+      const first = await handleSearchForTest(db, args, {});
+      const second = await handleSearchForTest(db, { ...args, offset: 5 }, {});
+      expect(first.results).toHaveLength(5);
+      expect(second.results).toHaveLength(5);
+      expect(second.results.some((row) => first.results.some((prior) => row.id === prior.id))).toBe(false);
+      expect(second.total).toBe(first.total);
+    } finally {
+      db.close();
+    }
+  });
 });
 
 // R11-A-P1-1. Same shape as fix 10 one filter over: the fallback rebuilds its own WHERE
