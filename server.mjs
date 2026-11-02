@@ -723,6 +723,7 @@ async function runSearchPipeline(
     try {
       const corpusCounts = countMcpEligibleCorpus(db, {
         effectiveSource: r.effectiveSource,
+        hasFtsQuery: Boolean(ftsQuery),
         obsTypeScoped,
         project: args.project ?? null,
         obsType: args.obs_type ?? null,

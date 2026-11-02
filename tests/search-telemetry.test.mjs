@@ -9,6 +9,7 @@ import { CURRENT_SCHEMA_VERSION, initSchema } from '../schema.mjs';
 import { SOURCE_FILES } from '../source-files.mjs';
 import {
   computeSearchTelemetry,
+  countMcpEligibleCorpus,
   formatSearchTelemetryReport,
   rateSearchResults,
   recordSearch,
@@ -560,6 +561,66 @@ describe('search telemetry on schema v49', () => {
     expect(new Set([...first.results, ...second.results, ...third.results].map((row) => row.id)).size).toBe(
       7,
     );
+    const exhausted = await handleSearchForTest(db, {
+      query: 'paging token',
+      project: 'telemetry-test',
+      offset: 9,
+      deep: false,
+    });
+    expect(exhausted.results).toEqual([]);
+    expect(exhausted.total).toBe(7);
+    const tierExcluded = await handleSearchForTest(db, {
+      query: 'paging token',
+      project: 'telemetry-test',
+      tier: 'archive',
+      deep: false,
+    });
+    expect(tierExcluded.results).toEqual([]);
+    expect(tierExcluded.total).toBe(7);
+    handleSearchFeedbackForTest(db, {
+      search_id: first.search_id,
+      irrelevant: first.results.map((row) => `#${row.id}`),
+    });
+    expect(computeSearchTelemetry(db, { project: 'telemetry-test' })).toMatchObject({
+      search_count: 5,
+      zero_result_count: 0,
+      zero_result_rate: 0,
+      search_outcomes: { hit: 0, partial: 0, miss: 1, unrated: 4 },
+    });
+    db.close();
+  });
+
+  it.each([
+    ['observations', 'obs'],
+    ['prompts', 'prompt'],
+  ])('counts the actual queried or listing corpus for %s', async (type, source) => {
+    const db = openDb();
+    seedObservation(db, { title: 'Modified src/alpha.mjs' });
+    db.prepare(
+      `INSERT INTO user_prompts (content_session_id, prompt_text, created_at, created_at_epoch)
+       VALUES ('content-1', ?, ?, ?)`,
+    ).run(
+      '<task-notification>alpha background completion</task-notification>',
+      new Date().toISOString(),
+      Date.now(),
+    );
+    const args = { type, project: 'telemetry-test', date_since: '1d', deep: false };
+    const countsFor = (result) =>
+      JSON.parse(
+        db.prepare('SELECT corpus_counts_json FROM search_runs WHERE search_id = ?').get(result.search_id)
+          .corpus_counts_json,
+      );
+    for (const query of [undefined, 'AND OR NOT']) {
+      const listing = await handleSearchForTest(db, { ...args, query });
+      expect(listing.results).toHaveLength(1);
+      expect(countsFor(listing)).toEqual({ [source]: 1 });
+    }
+    const queried = await handleSearchForTest(db, { ...args, query: 'alpha' });
+    expect(queried.results).toEqual([]);
+    expect(countsFor(queried)).toEqual({ [source]: 0 });
+    expect(countMcpEligibleCorpus(db, { effectiveSource: type, project: args.project })).toEqual({
+      [source]: 0,
+    });
     db.close();
   });
 
@@ -658,6 +719,11 @@ describe('search telemetry on schema v49', () => {
       db.prepare('SELECT returned_count FROM search_runs WHERE search_id = ?').get(miss.search_id)
         .returned_count,
     ).toBe(0);
+    expect(computeSearchTelemetry(db)).toMatchObject({
+      zero_result_count: 1,
+      zero_result_rate: 1,
+      search_outcomes: { hit: 0, partial: 0, miss: 1, unrated: 0 },
+    });
     db.close();
   });
 });
