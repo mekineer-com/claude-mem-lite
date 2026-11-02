@@ -53,7 +53,7 @@ describe('R4 fix 10 — type-list fallback filters low-signal titles', () => {
   it('pages the type-list fallback beyond the first five results', async () => {
     const db = seed();
     try {
-      for (let i = 0; i < 10; i++)
+      for (let i = 0; i < 80; i++)
         insertObs(db, {
           sessionId: 's',
           project: 'p',
@@ -67,6 +67,8 @@ describe('R4 fix 10 — type-list fallback filters low-signal titles', () => {
       expect(second.results).toHaveLength(5);
       expect(second.results.some((row) => first.results.some((prior) => row.id === prior.id))).toBe(false);
       expect(second.total).toBe(first.total);
+      expect(first.total).toBe(81);
+      expect(first.content[0].text).toContain('81 rows match but only the first 60 are pageable');
     } finally {
       db.close();
     }
