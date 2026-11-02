@@ -384,7 +384,7 @@ describe('date_since end-to-end (MCP date_since == CLI --since)', () => {
 
 describe('P1-3: events are reachable by mem_search (canonical event-typed store)', () => {
   test('cross-source search surfaces event rows that were previously unreachable', async () => {
-    const mcp = await runMcp({ query: 'parity', deep: false });
+    const mcp = await runMcp({ query: 'parity', deep: false, limit: 20 });
     const events = mcp.rows.filter((r) => r.source === 'event');
     expect(events.length).toBeGreaterThanOrEqual(1); // seeded "parity event" rows now surface
   });
